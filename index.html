@@ -414,10 +414,16 @@
                 isEngineReady = true;
                 logTerminal("¡MOTOR CARGADO EXITOSAMENTE!");
                 
-                // Darle al usuario un segundo para ver que llegó al 100%
-                setTimeout(() => {
-                    DOM.engineOverlay.classList.add('hidden');
-                }, 800);
+                // Darle al usuario un instante para ver que llegó al 100% usando Promesas en lugar de setTimeout asíncrono puro
+                await new Promise(resolve => setTimeout(resolve, 800));
+                
+                // Ocultamos la capa del Modal
+                DOM.engineOverlay.classList.add('hidden');
+                
+                // TRUCO VITAL: Forzamos al navegador a dibujar el cambio (modal oculto) 
+                // ANTES de que el motor de compresión bloquee el hilo principal
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                await new Promise(resolve => setTimeout(resolve, 50));
                 
                 showToast("Motor de compresión listo", "success");
                 return true;
