@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="es" class="antialiased">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VideoCompress Pro - Compresor de Video Definitivo</title>
+    
+    <!-- Tailwind CSS (Framework de diseño) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Font Awesome (Iconos) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- FFmpeg v0.11.6 (Versión estable de un solo hilo, evita cuelgues locales) -->
+    <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.11.6/dist/ffmpeg.min.js"></script>
+
+    <!-- Configuración personalizada de Tailwind y estilos extra -->
+    <script>
+        tailwind.config = {
+            darkMode: 'media', // Automático según el sistema
+            theme: {
+                extend: {
+                    colors: {
+                        primary: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8' },
+                        dark: { 800: '#1e293b', 900: '#0f172a' }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos base y scrollbars personalizadas */
+        body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+        
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        @media (prefers-color-scheme: dark) {
+            body { background-color: #0f172a; color: #f8fafc; }
+            ::-webkit-scrollbar-thumb { background: #475569; }
+            ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        }
+
+        /* Utilidades de animación y UI */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(226, 232, 240, 0.8);
+        }
+        @media (prefers-color-scheme: dark) {
+            .glass-panel {
+                background: rgba(30, 41, 59, 0.95);
+                border: 1px solid rgba(51, 65, 85, 0.8);
+            }
+        }
+
+        .drop-zone { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .drop-zone.dragover {
+            transform: scale(1.02);
+            border-color: #3b82f6;
+            background-color: rgba(59, 130, 246, 0.05);
+        }
+
+        /* Notificaciones tipo Toast */
+        .toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 50; display: flex; flex-direction: column; gap: 10px; }
+        .toast {
+            min-width: 300px; padding: 16px; border-radius: 8px; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            transform: translateX(120%); transition: transform 0.3s ease-out; display: flex; align-items: center; gap: 12px;
+        }
+        .toast.show { transform: translateX(0); }
+        .toast-success { background-color: #10b981; color: white; }
+        .toast-error { background-color: #ef4444; color: white; }
+        .toast-info { background-color: #3b82f6; color: white; }
+
+        /* Consola Terminal */
+        .terminal { font-family: 'Fira Code', 'Courier New', Courier, monospace; font-size: 0.8rem; }
+    </style>
+</head>
+<body class="min-h-screen transition-colors duration-300">
+
+    <!-- Notificaciones flotantes -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <div class="max-w-7xl mx-auto p-4 md:p-8">
+        
+        <!-- Encabezado -->
+        <header class="mb-8 flex flex-col md:flex-row justify-between items-center gap-4 border-b border-gray-200 dark:border-gray-800 pb-6">
+            <div>
+                <h1 class="text-3xl md:text-4xl font-extrabold text-primary-600 dark:text-primary-500 flex items-center gap-3">
+                    <i class="fa-solid fa-file-video"></i> VideoCompress Pro
+                </h1>
+                <p class="text-gray-600 dark:text-gray-400 mt-2 font-medium">Procesamiento local avanzado de video. Seguro, privado y potente.</p>
+            </div>
+            <div class="flex gap-3">
+                <button onclick="clearAll()" class="px-4 py-2 rounded-lg bg-red-100 text-red-600 hover:bg-red-200 dark:bg-red-900/30 dark:text-red-400 transition-colors font-semibold text-sm">
+                    <i class="fa-solid fa-trash-can mr-2"></i>Limpiar Todo
+                </button>
+            </div>
+        </header>
+
+        <!-- Motor Download Modal / Overlay -->
+        <div id="engine-overlay" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center">
+            <div class="glass-panel p-8 rounded-2xl shadow-2xl max-w-md w-full mx-4 text-center relative">
+                <!-- Botón de emergencia para cerrar el modal si se congela visualmente -->
+                <button onclick="document.getElementById('engine-overlay').classList.add('hidden')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" title="Forzar cierre">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+
+                <i class="fa-solid fa-cloud-arrow-down text-5xl text-primary-500 mb-4 animate-bounce"></i>
+                <h2 class="text-2xl font-bold text-gray-800 dark:text-white mb-2">Iniciando Motor FFmpeg</h2>
+                <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">Descargando librerías (~30MB) e inicializando. Por favor, espera unos segundos.</p>
+                
+                <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-4 mb-2 overflow-hidden">
+                    <div id="engine-progress-bar" class="bg-primary-500 h-4 rounded-full transition-all duration-300" style="width: 0%"></div>
+                </div>
+                <div class="flex justify-between text-xs font-semibold text-gray-600 dark:text-gray-300 mb-4">
+                    <span id="engine-progress-text">0%</span>
+                    <span id="engine-bytes-text">Conectando...</span>
+                </div>
+
+                <p class="text-xs text-gray-400 cursor-pointer hover:underline" onclick="document.getElementById('engine-overlay').classList.add('hidden')">
+                    ¿Se quedó atascado aquí? Clic para forzar el cierre.
+                </p>
+            </div>
+        </div>
+
+        <!-- Contenedor Principal (Grid) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Columna Izquierda: Ajustes Avanzados (Ocupa 4 columnas) -->
+            <div class="lg:col-span-4 flex flex-col gap-6">
+                
+                <div class="glass-panel rounded-2xl shadow-lg p-6">
+                    <h2 class="text-xl font-bold text-gray-800 dark:text-white mb-4 border-b border-gray-200 dark:border-gray-700 pb-2">
+                        <i class="fa-solid fa-sliders mr-2 text-primary-500"></i> Ajustes de Compresión
+                    </h2>
+
+                    <!-- Formulario de Configuración -->
+                    <form id="settings-form" class="space-y-4">
+                        
+                        <!-- Calidad Constante (CRF) -->
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1" title="Constant Rate Factor. Menor número = Mejor calidad y más peso.">
+                                Calidad Visual (CRF) <i class="fa-solid fa-circle-info text-gray-400 text-xs"></i>
+                            </label>
+                            <input type="range" id="setting-crf" min="18" max="35" value="28" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700 accent-primary-500">
+                            <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                <span>Alta Calidad (18)</span>
+                                <span id="crf-value-display" class="font-bold text-primary-600">Media (28)</span>
+                                <span>Muy Comprimido (35)</span>
+                            </div>
+                        </div>
+
+                        <!-- Resolución -->
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Resolución</label>
+                            <select id="setting-resolution" class="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2.5 dark:bg-gray-800 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white">
+                                <option value="original">Original (No cambiar)</option>
+                                <option value="1920">1080p (Full HD)</option>
+                                <option value="1280" selected>720p (HD - Recomendado)</option>
+                                <option value="854">480p (SD - Muy ligero)</option>
+                            </select>
+                        </div>
+
+                        <!-- FPS -->
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Fotogramas (FPS)</label>
+                            <select id="setting-fps" class="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2.5 dark:bg-gray-800 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white">
+                                <option value="original">Original</option>
+                                <option value="60">60 fps (Fluido)</option>
+                                <option value="30" selected>30 fps (Estándar)</option>
+                                <option value="24">24 fps (Cine)</option>
+                            </select>
+                        </div>
+
+                        <!-- Códec de Video -->
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1" title="H.265 comprime mejor pero puede no ser compatible con dispositivos muy viejos.">
+                                Códec de Video <i class="fa-solid fa-circle-info text-gray-400 text-xs"></i>
+                            </label>
+                            <select id="setting-codec" class="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2.5 dark:bg-gray-800 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white">
+                                <option value="libx264" selected>H.264 (Máxima compatibilidad)</option>
+                                <option value="libx265">H.265 / HEVC (Mayor compresión)</option>
+                            </select>
+                        </div>
+
+                        <!-- Audio -->
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">Calidad de Audio</label>
+                            <select id="setting-audio" class="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2.5 dark:bg-gray-800 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white">
+                                <option value="192k">Alta (192 kbps)</option>
+                                <option value="128k" selected>Estándar (128 kbps)</option>
+                                <option value="96k">Baja (96 kbps - Más compresión)</option>
+                                <option value="mute">Silenciar (Quitar audio)</option>
+                            </select>
+                        </div>
+
+                        <!-- Velocidad (Preset) -->
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1" title="Ultrafast es mejor para navegadores. Presets más lentos comprimen más pero tardan horas.">
+                                Velocidad del Motor <i class="fa-solid fa-circle-info text-gray-400 text-xs"></i>
+                            </label>
+                            <select id="setting-preset" class="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2.5 dark:bg-gray-800 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white">
+                                <option value="ultrafast" selected>Ultrafast (Recomendado web)</option>
+                                <option value="superfast">Superfast</option>
+                                <option value="veryfast">Veryfast</option>
+                                <option value="fast">Fast (Puede colgar el navegador)</option>
+                            </select>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Botón de Inicio Global -->
+                <button id="btn-start-global" onclick="startProcessingQueue()" class="w-full bg-gradient-to-r from-primary-600 to-primary-500 hover:from-primary-700 hover:to-primary-600 text-white font-bold py-4 px-6 rounded-2xl shadow-xl hover:shadow-2xl transition-all transform hover:-translate-y-1 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none flex justify-center items-center gap-3 text-lg" disabled>
+                    <i class="fa-solid fa-play text-xl"></i>
+                    INICIAR COMPRESIÓN
+                </button>
+
+            </div>
+
+            <!-- Columna Derecha: Dropzone, Lista y Terminal (Ocupa 8 columnas) -->
+            <div class="lg:col-span-8 flex flex-col gap-6">
+                
+                <!-- Zona de Arrastrar y Soltar -->
+                <div id="drop-zone" class="drop-zone glass-panel border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-2xl p-12 text-center cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50 flex flex-col items-center justify-center min-h-[200px]">
+                    <div class="bg-primary-100 dark:bg-primary-900/40 p-4 rounded-full mb-4">
+                        <i class="fa-solid fa-cloud-arrow-up text-4xl text-primary-500"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-gray-800 dark:text-white mb-2">Arrastra tus videos de 4GB aquí</h3>
+                    <p class="text-gray-500 dark:text-gray-400 mb-4">O haz clic para explorar tus archivos</p>
+                    <div class="flex gap-2 text-xs font-semibold text-gray-400">
+                        <span class="bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">MP4</span>
+                        <span class="bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">WEBM</span>
+                        <span class="bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">MOV</span>
+                        <span class="bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded">MKV</span>
+                    </div>
+                    <input type="file" id="file-input" class="hidden" multiple accept="video/*">
+                </div>
+
+                <!-- Lista de Archivos (Cola) -->
+                <div class="glass-panel rounded-2xl shadow-lg overflow-hidden flex flex-col">
+                    <div class="bg-gray-50 dark:bg-gray-800 px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
+                        <h3 class="font-bold text-gray-800 dark:text-white text-lg">
+                            <i class="fa-solid fa-list-check mr-2 text-primary-500"></i> Cola de Procesamiento
+                        </h3>
+                        <div class="flex items-center gap-4">
+                            <span id="queue-count" class="bg-primary-100 text-primary-700 dark:bg-primary-900 dark:text-primary-300 text-xs font-bold px-3 py-1 rounded-full">0 archivos</span>
+                            <span id="queue-size" class="text-sm font-semibold text-gray-500">0.00 MB</span>
+                        </div>
+                    </div>
+                    
+                    <div id="file-list" class="divide-y divide-gray-100 dark:divide-gray-700 max-h-[400px] overflow-y-auto p-2">
+                        <!-- Estado Vacío -->
+                        <div id="empty-state" class="py-12 flex flex-col items-center justify-center text-gray-400">
+                            <i class="fa-regular fa-folder-open text-5xl mb-3 opacity-50"></i>
+                            <p class="font-medium">No hay videos en la cola</p>
+                            <p class="text-sm mt-1">Añade algunos videos para comenzar</p>
+                        </div>
+                        <!-- Los items de video se inyectarán aquí vía JS -->
+                    </div>
+                </div>
+
+                <!-- Terminal Log (Oculto por defecto, se muestra al procesar) -->
+                <div id="terminal-container" class="glass-panel rounded-2xl shadow-lg overflow-hidden hidden flex-col">
+                    <div class="bg-gray-900 px-4 py-2 border-b border-gray-800 flex justify-between items-center">
+                        <span class="text-xs font-bold text-gray-400 uppercase tracking-wider"><i class="fa-solid fa-terminal mr-2"></i>FFmpeg Console Output</span>
+                        <button onclick="toggleTerminal()" class="text-gray-400 hover:text-white text-xs"><i id="terminal-toggle-icon" class="fa-solid fa-chevron-up"></i></button>
+                    </div>
+                    <div id="terminal-output" class="terminal bg-black text-green-400 p-4 h-48 overflow-y-auto text-left whitespace-pre-wrap leading-tight">
+                        <span class="text-gray-500">Esperando inicialización del motor...</span><br>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        
+        <!-- Footer -->
+        <footer class="mt-12 text-center text-sm text-gray-500 dark:text-gray-400 border-t border-gray-200 dark:border-gray-800 pt-6">
+            Desarrollado con <i class="fa-solid fa-heart text-red-500"></i> utilizando WebAssembly y FFmpeg. 
+            <br>Todo el procesamiento se realiza localmente en tu hardware.
+        </footer>
+
+    </div>
+
+    <!-- Lógica de la Aplicación -->
+    <script>
+        /**
+         * VIDEO COMPRESS PRO - LÓGICA PRINCIPAL (v0.11.6 - Single Thread)
+         * Solucionado el problema de bloqueos silenciosos (hangs) en Web Workers locales.
+         */
+
+        // ==========================================
+        // 1. CONSTANTES Y ESTADO GLOBAL
+        // ==========================================
+        const { createFFmpeg, fetchFile } = FFmpeg;
+        let ffmpeg = null;
+        let isEngineReady = false;
+        let isProcessing = false;
+        
+        let queue = []; 
+
+        const DOM = {
+            dropZone: document.getElementById('drop-zone'),
+            fileInput: document.getElementById('file-input'),
+            fileList: document.getElementById('file-list'),
+            emptyState: document.getElementById('empty-state'),
+            btnStartGlobal: document.getElementById('btn-start-global'),
+            queueCount: document.getElementById('queue-count'),
+            queueSize: document.getElementById('queue-size'),
+            terminalContainer: document.getElementById('terminal-container'),
+            terminalOutput: document.getElementById('terminal-output'),
+            terminalIcon: document.getElementById('terminal-toggle-icon'),
+            crfDisplay: document.getElementById('crf-value-display'),
+            engineOverlay: document.getElementById('engine-overlay'),
+            engineProgress: document.getElementById('engine-progress-bar'),
+            engineProgressText: document.getElementById('engine-progress-text'),
+            engineBytesText: document.getElementById('engine-bytes-text')
+        };
+
+        // ==========================================
+        // 2. UTILIDADES Y TOASTS
+        // ==========================================
+        
+        const formatSize = (bytes) => {
+            if (bytes === 0) return '0 B';
+            const k = 1024, sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        };
+
+        const generateId = () => Math.random().toString(36).substring(2, 10);
+
+        const showToast = (message, type = 'info') => {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            let icon = 'fa-info-circle';
+            if (type === 'success') icon = 'fa-circle-check';
+            if (type === 'error') icon = 'fa-circle-exclamation';
+
+            toast.className = `toast toast-${type}`;
+            toast.innerHTML = `<i class="fa-solid ${icon} text-xl"></i><span class="font-medium">${message}</span>`;
+            
+            container.appendChild(toast);
+            
+            setTimeout(() => toast.classList.add('show'), 10);
+            
+            setTimeout(() => {
+                toast.classList.remove('show');
+                setTimeout(() => toast.remove(), 300);
+            }, 4000);
+        };
+
+        const logTerminal = (msg) => {
+            const span = document.createElement('span');
+            span.textContent = msg + '\n';
+            DOM.terminalOutput.appendChild(span);
+            DOM.terminalOutput.scrollTop = DOM.terminalOutput.scrollHeight;
+        };
+
+        let isTerminalExpanded = true;
+        const toggleTerminal = () => {
+            isTerminalExpanded = !isTerminalExpanded;
+            DOM.terminalOutput.style.display = isTerminalExpanded ? 'block' : 'none';
+            DOM.terminalIcon.className = isTerminalExpanded ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down';
+        };
+
+        // ==========================================
+        // 3. CARGA DEL MOTOR FFMPEG
+        // ==========================================
+
+        async function initFFmpeg() {
+            if (isEngineReady) return true;
+            
+            try {
+                DOM.engineOverlay.classList.remove('hidden');
+                
+                // Animación de progreso simulada (la versión 0.11 gestiona la descarga internamente)
+                let progress = 0;
+                const progressInterval = setInterval(() => {
+                    progress += (90 - progress) * 0.1; // Sube rápido hasta el 90%
+                    const p = Math.round(progress);
+                    DOM.engineProgress.style.width = `${p}%`;
+                    DOM.engineProgressText.textContent = `${p}%`;
+                    DOM.engineBytesText.textContent = `Descargando / Descomprimiendo WASM...`;
+                }, 400);
+
+                // Inicializamos FFmpeg explícitamente con Single-Thread
+                ffmpeg = createFFmpeg({
+                    log: true,
+                    corePath: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-st@0.11.1/dist/ffmpeg-core.js'
+                });
+                
+                ffmpeg.setLogger(({ message }) => {
+                    logTerminal(message);
+                    console.log("[FFmpeg]", message);
+                });
+
+                logTerminal("INICIALIZANDO DESCARGA DEL MOTOR...");
+                logTerminal(">> Contactando servidores CDN y cargando entorno WebAssembly...");
+
+                // Carga la librería automáticamente
+                await ffmpeg.load();
+
+                // Terminar animación de carga
+                clearInterval(progressInterval);
+                DOM.engineProgress.style.width = `100%`;
+                DOM.engineProgressText.textContent = `100%`;
+                DOM.engineBytesText.textContent = `¡Listo!`;
+                
+                isEngineReady = true;
+                logTerminal("¡MOTOR CARGADO EXITOSAMENTE!");
+                
+                // Darle al usuario un segundo para ver que llegó al 100%
+                setTimeout(() => {
+                    DOM.engineOverlay.classList.add('hidden');
+                }, 800);
+                
+                showToast("Motor de compresión listo", "success");
+                return true;
+
+            } catch (error) {
+                console.error(error);
+                logTerminal(`ERROR CRÍTICO: ${error.message}`);
+                DOM.engineOverlay.innerHTML = `
+                    <div class="glass-panel p-8 rounded-2xl shadow-2xl max-w-md w-full mx-4 text-center border-red-500 border-2">
+                        <i class="fa-solid fa-triangle-exclamation text-5xl text-red-500 mb-4"></i>
+                        <h2 class="text-2xl font-bold text-gray-800 mb-2">Error de Descarga</h2>
+                        <p class="text-sm text-gray-600 mb-4">Revisa tu conexión o desactiva bloqueadores de anuncios.</p>
+                        <div class="text-xs bg-red-50 text-red-800 p-3 rounded mb-4 text-left overflow-auto">${error.message}</div>
+                        <button onclick="location.reload()" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded font-bold">Reintentar</button>
+                        <button onclick="document.getElementById('engine-overlay').classList.add('hidden')" class="mt-2 text-gray-500 hover:text-gray-800 text-sm block w-full text-center underline">Cerrar forzosamente</button>
+                    </div>
+                `;
+                return false;
+            }
+        }
+
+        // ==========================================
+        // 4. GENERACIÓN DE MINIATURAS (UX Premium)
+        // ==========================================
+        
+        function generateThumbnail(file) {
+            return new Promise((resolve) => {
+                const video = document.createElement('video');
+                video.preload = 'metadata';
+                video.muted = true;
+                video.playsInline = true;
+
+                const url = URL.createObjectURL(file);
+                video.src = url;
+
+                video.onloadedmetadata = () => {
+                    video.currentTime = Math.min(1, video.duration / 2);
+                };
+
+                video.onseeked = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 160; 
+                    canvas.height = (video.videoHeight / video.videoWidth) * 160;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                    URL.revokeObjectURL(url);
+                    resolve(canvas.toDataURL('image/jpeg', 0.7));
+                };
+
+                video.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    resolve(null); 
+                };
+            });
+        }
+
+        // ==========================================
+        // 5. MANEJO DE ARCHIVOS Y UI DE LA COLA
+        // ==========================================
+
+        const updateQueueHeader = () => {
+            DOM.queueCount.textContent = `${queue.length} archivo${queue.length !== 1 ? 's' : ''}`;
+            const totalBytes = queue.reduce((acc, item) => acc + item.size, 0);
+            DOM.queueSize.textContent = formatSize(totalBytes);
+
+            const pending = queue.filter(i => i.status === 'pending');
+            DOM.btnStartGlobal.disabled = pending.length === 0 || isProcessing;
+            
+            if(queue.length > 0) DOM.emptyState.style.display = 'none';
+            else DOM.emptyState.style.display = 'flex';
+        };
+
+        const renderQueue = () => {
+            DOM.fileList.innerHTML = '';
+            if (queue.length === 0) {
+                DOM.fileList.appendChild(DOM.emptyState);
+                return;
+            }
+
+            queue.forEach((item, index) => {
+                const div = document.createElement('div');
+                div.className = `p-4 flex flex-col sm:flex-row gap-4 justify-between items-center transition-colors ${item.status === 'processing' ? 'bg-primary-50 dark:bg-primary-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-800/50'}`;
+                
+                const thumbHtml = item.thumb 
+                    ? `<img src="${item.thumb}" class="w-16 h-12 object-cover rounded shadow-sm border border-gray-200 dark:border-gray-700">`
+                    : `<div class="w-16 h-12 bg-gray-200 dark:bg-gray-700 rounded flex items-center justify-center text-gray-400"><i class="fa-solid fa-film"></i></div>`;
+
+                let controlsHtml = '';
+                let progressHtml = '';
+
+                if (item.status === 'pending') {
+                    controlsHtml = `
+                        <button onclick="removeFile('${item.id}')" class="text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 p-2 rounded-full transition-colors tooltip-trigger" title="Eliminar">
+                            <i class="fa-solid fa-xmark text-lg"></i>
+                        </button>
+                    `;
+                } else if (item.status === 'processing') {
+                    controlsHtml = `<span class="text-primary-600 dark:text-primary-400 font-bold text-sm animate-pulse flex items-center gap-2"><i class="fa-solid fa-spinner fa-spin"></i> Procesando...</span>`;
+                    progressHtml = `
+                        <div class="w-full mt-3 flex items-center gap-3">
+                            <div class="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2 overflow-hidden">
+                                <div id="prog-bar-${item.id}" class="bg-primary-500 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                            <span id="prog-text-${item.id}" class="text-xs font-bold text-primary-600 dark:text-primary-400 w-10 text-right">0%</span>
+                        </div>
+                    `;
+                } else if (item.status === 'done') {
+                    const ratio = Math.round((1 - (item.newSize / item.size)) * 100);
+                    controlsHtml = `
+                        <div class="flex flex-col items-end gap-2">
+                            <span class="text-xs font-bold text-green-600 dark:text-green-400 bg-green-100 dark:bg-green-900/30 px-2 py-1 rounded">- ${ratio}% (${formatSize(item.newSize)})</span>
+                            <a href="${item.url}" download="COMPRIMIDO_${item.name}" class="bg-green-500 hover:bg-green-600 text-white text-sm font-bold px-4 py-2 rounded-lg shadow-md transition-transform hover:scale-105 flex items-center gap-2">
+                                <i class="fa-solid fa-download"></i> Guardar
+                            </a>
+                        </div>
+                    `;
+                } else if (item.status === 'error') {
+                    controlsHtml = `<span class="text-red-500 font-bold text-sm flex items-center gap-1"><i class="fa-solid fa-circle-exclamation"></i> Error</span>`;
+                }
+
+                div.innerHTML = `
+                    <div class="flex items-center gap-4 w-full sm:w-auto overflow-hidden">
+                        <span class="text-gray-400 font-bold text-sm w-4">${index + 1}</span>
+                        ${thumbHtml}
+                        <div class="flex flex-col min-w-0">
+                            <span class="font-semibold text-gray-800 dark:text-gray-200 truncate w-48 lg:w-64" title="${item.name}">${item.name}</span>
+                            <span class="text-xs text-gray-500">${formatSize(item.size)}</span>
+                        </div>
+                    </div>
+                    <div class="w-full sm:w-auto flex flex-col items-end justify-center">
+                        ${controlsHtml}
+                    </div>
+                    ${progressHtml ? `<div class="basis-full">${progressHtml}</div>` : ''}
+                `;
+                
+                DOM.fileList.appendChild(div);
+            });
+        };
+
+        const handleFiles = async (files) => {
+            if (isProcessing) {
+                showToast("Por favor espera a que termine el proceso actual", "error");
+                return;
+            }
+
+            const validFiles = Array.from(files).filter(f => f.type.startsWith('video/'));
+            
+            if (validFiles.length === 0) {
+                showToast("Solo se permiten archivos de video", "error");
+                return;
+            }
+
+            DOM.emptyState.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-3xl text-primary-500 mb-2"></i><p>Analizando videos...</p>';
+            
+            for (let f of validFiles) {
+                const thumb = await generateThumbnail(f);
+                queue.push({
+                    id: generateId(),
+                    file: f,
+                    name: f.name,
+                    size: f.size,
+                    status: 'pending',
+                    thumb: thumb,
+                    newSize: 0,
+                    url: null
+                });
+            }
+
+            updateQueueHeader();
+            renderQueue();
+            showToast(`${validFiles.length} video(s) añadidos a la cola`, "success");
+        };
+
+        const removeFile = (id) => {
+            queue = queue.filter(item => item.id !== id);
+            updateQueueHeader();
+            renderQueue();
+        };
+
+        window.clearAll = () => {
+            if (isProcessing) return;
+            queue = [];
+            updateQueueHeader();
+            renderQueue();
+            DOM.terminalOutput.innerHTML = '';
+            DOM.terminalContainer.classList.add('hidden');
+        };
+
+        DOM.dropZone.addEventListener('click', () => !isProcessing && DOM.fileInput.click());
+        DOM.dropZone.addEventListener('dragover', (e) => { e.preventDefault(); DOM.dropZone.classList.add('dragover'); });
+        DOM.dropZone.addEventListener('dragleave', () => DOM.dropZone.classList.remove('dragover'));
+        
+        DOM.dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            DOM.dropZone.classList.remove('dragover');
+            if (!isProcessing) handleFiles(e.dataTransfer.files);
+        });
+        DOM.fileInput.addEventListener('change', (e) => handleFiles(e.target.files));
+
+        document.getElementById('setting-crf').addEventListener('input', (e) => {
+            const val = e.target.value;
+            let text = `Media (${val})`;
+            if(val < 23) text = `Alta (${val})`;
+            if(val > 30) text = `Baja (${val})`;
+            DOM.crfDisplay.textContent = text;
+        });
+
+        // ==========================================
+        // 6. MOTOR DE PROCESAMIENTO PRINCIPAL
+        // ==========================================
+
+        const startProcessingQueue = async () => {
+            const pendingItems = queue.filter(i => i.status === 'pending');
+            if (pendingItems.length === 0) return;
+
+            isProcessing = true;
+            updateQueueHeader();
+            DOM.dropZone.classList.add('opacity-50', 'pointer-events-none');
+            DOM.terminalContainer.classList.remove('hidden');
+            DOM.terminalContainer.classList.add('flex');
+            DOM.btnStartGlobal.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> PROCESANDO...';
+
+            const engineLoaded = await initFFmpeg();
+            if (!engineLoaded) {
+                isProcessing = false;
+                DOM.btnStartGlobal.innerHTML = '<i class="fa-solid fa-play"></i> INICIAR COMPRESIÓN';
+                return;
+            }
+
+            const settings = {
+                crf: document.getElementById('setting-crf').value,
+                resolution: document.getElementById('setting-resolution').value,
+                fps: document.getElementById('setting-fps').value,
+                codec: document.getElementById('setting-codec').value,
+                audio: document.getElementById('setting-audio').value,
+                preset: document.getElementById('setting-preset').value
+            };
+
+            logTerminal(`\n--- INICIANDO LOTE DE COMPRESIÓN ---`);
+            logTerminal(`Ajustes: Codec=${settings.codec}, CRF=${settings.crf}, Res=${settings.resolution}, FPS=${settings.fps}, Audio=${settings.audio}\n`);
+
+            for (let i = 0; i < queue.length; i++) {
+                const item = queue[i];
+                if (item.status !== 'pending') continue;
+
+                item.status = 'processing';
+                renderQueue();
+
+                logTerminal(`\n[${i+1}/${queue.length}] PROCESANDO: ${item.name}`);
+
+                try {
+                    const safeName = item.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+                    const inputName = `in_${safeName}`;
+                    const outputName = `out_${safeName}.mp4`;
+
+                    logTerminal(`>> Cargando archivo en memoria RAM virtual...`);
+                    // Escritura en memoria para v0.11.6
+                    ffmpeg.FS('writeFile', inputName, await fetchFile(item.file));
+
+                    let args = ['-i', inputName];
+                    
+                    let vfFilters = [];
+                    if (settings.resolution !== 'original') {
+                        vfFilters.push(`scale=-2:${settings.resolution}`);
+                    }
+                    if (settings.fps !== 'original') {
+                        args.push('-r', settings.fps);
+                    }
+                    if (vfFilters.length > 0) {
+                        args.push('-vf', vfFilters.join(','));
+                    }
+
+                    args.push('-vcodec', settings.codec);
+                    args.push('-crf', settings.crf.toString());
+                    args.push('-preset', settings.preset);
+
+                    if (settings.audio === 'mute') {
+                        args.push('-an');
+                    } else {
+                        args.push('-acodec', 'aac');
+                        args.push('-b:a', settings.audio);
+                    }
+
+                    args.push('-y', outputName);
+
+                    // Evento de progreso v0.11.6
+                    ffmpeg.setProgress(({ ratio }) => {
+                        const percent = Math.max(0, Math.min(100, Math.round(ratio * 100)));
+                        const bar = document.getElementById(`prog-bar-${item.id}`);
+                        const txt = document.getElementById(`prog-text-${item.id}`);
+                        if(bar) bar.style.width = `${percent}%`;
+                        if(txt) txt.textContent = `${percent}%`;
+                    });
+
+                    logTerminal(`>> Ejecutando comando: ffmpeg ${args.join(' ')}`);
+                    
+                    // Ejecución en v0.11.6
+                    await ffmpeg.run(...args);
+
+                    logTerminal(`>> Compresión finalizada. Extrayendo archivo...`);
+                    
+                    // Lectura en v0.11.6
+                    const data = ffmpeg.FS('readFile', outputName);
+                    
+                    const blob = new Blob([data.buffer], { type: 'video/mp4' });
+                    item.url = URL.createObjectURL(blob);
+                    item.newSize = blob.size;
+                    item.status = 'done';
+
+                    // Limpieza RAM
+                    ffmpeg.FS('unlink', inputName);
+                    ffmpeg.FS('unlink', outputName);
+
+                    showToast(`¡Video comprimido con éxito!`, "success");
+
+                } catch (err) {
+                    console.error("Error comprimiendo:", err);
+                    item.status = 'error';
+                    logTerminal(`ERROR PROCESANDO ${item.name}: ${err.message}`);
+                    showToast(`Error al procesar ${item.name}`, "error");
+                }
+
+                renderQueue();
+            }
+
+            isProcessing = false;
+            updateQueueHeader();
+            DOM.dropZone.classList.remove('opacity-50', 'pointer-events-none');
+            DOM.btnStartGlobal.innerHTML = '<i class="fa-solid fa-play"></i> INICIAR COMPRESIÓN';
+            logTerminal(`\n--- LOTE FINALIZADO ---`);
+            showToast("¡Proceso de cola finalizado!", "success");
+        };
+
+    </script>
+</body>
+</html>
