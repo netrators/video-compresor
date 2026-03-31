@@ -390,7 +390,8 @@
                 // Inicializamos FFmpeg explícitamente con Single-Thread
                 ffmpeg = createFFmpeg({
                     log: true,
-                    corePath: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-st@0.11.1/dist/ffmpeg-core.js'
+                    corePath: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core-st@0.11.1/dist/ffmpeg-core.js',
+                    mainName: 'main' // <-- CORRECCIÓN: Evita el error proxy_main
                 });
                 
                 ffmpeg.setLogger(({ message }) => {
